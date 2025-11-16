@@ -43,12 +43,6 @@ def main():
     
     # Application header and description (Requirement 6.1)
     st.title("💰 GCP Cost Optimization Dashboard")
-    st.markdown("""
-    **Simulate Google Cloud Platform workloads and get AI-powered optimization recommendations**
-    
-    This dashboard helps you identify cost savings opportunities across BigQuery, Cloud Storage, 
-    Scheduled Queries, and ML Training Jobs using synthetic data and AI analysis.
-    """)
     
     # Initialize session state for module selection (Requirement 6.4)
     if 'selected_module' not in st.session_state:
@@ -79,7 +73,7 @@ def main():
         st.session_state.selected_module = modules[selected_display]
         
         st.divider()
-        
+
         # Configuration status
         st.subheader("⚙️ Configuration")
         

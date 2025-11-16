@@ -1,4 +1,5 @@
 import os
+import json
 from dotenv import load_dotenv
 
 # Load environment variables from .env file
@@ -10,7 +11,24 @@ class Config:
     
     # BigQuery settings
     BIGQUERY_PROJECT_ID = os.getenv("GCP_PROJECT_ID")
-    BIGQUERY_CREDENTIALS = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
+    
+    # Build service account credentials from environment variables
+    @classmethod
+    def get_service_account_info(cls):
+        """Build service account credentials dictionary from environment variables"""
+        return {
+            "type": os.getenv("GCP_SERVICE_ACCOUNT_TYPE", "service_account"),
+            "project_id": os.getenv("GCP_SERVICE_ACCOUNT_PROJECT_ID", os.getenv("GCP_PROJECT_ID")),
+            "private_key_id": os.getenv("GCP_SERVICE_ACCOUNT_PRIVATE_KEY_ID"),
+            "private_key": os.getenv("GCP_SERVICE_ACCOUNT_PRIVATE_KEY", "").replace("\\n", "\n"),
+            "client_email": os.getenv("GCP_SERVICE_ACCOUNT_CLIENT_EMAIL"),
+            "client_id": os.getenv("GCP_SERVICE_ACCOUNT_CLIENT_ID"),
+            "auth_uri": os.getenv("GCP_SERVICE_ACCOUNT_AUTH_URI", "https://accounts.google.com/o/oauth2/auth"),
+            "token_uri": os.getenv("GCP_SERVICE_ACCOUNT_TOKEN_URI", "https://oauth2.googleapis.com/token"),
+            "auth_provider_x509_cert_url": os.getenv("GCP_SERVICE_ACCOUNT_AUTH_PROVIDER_CERT_URL", "https://www.googleapis.com/oauth2/v1/certs"),
+            "client_x509_cert_url": os.getenv("GCP_SERVICE_ACCOUNT_CLIENT_CERT_URL"),
+            "universe_domain": os.getenv("GCP_SERVICE_ACCOUNT_UNIVERSE_DOMAIN", "googleapis.com")
+        }
     
     # AI settings
     AI_PROVIDER = os.getenv("AI_PROVIDER", "gemini")
@@ -19,18 +37,6 @@ class Config:
     
     # Public datasets for SQL optimization
     PUBLIC_DATASETS = [
-        {
-            "name": "Google Analytics E-commerce",
-            "dataset": "bigquery-public-data.google_analytics_sample",
-            "table": "ga_sessions_20170801",
-            "description": "Google Analytics 360 e-commerce data with transactions, products, and user behavior"
-        },
-        {
-            "name": "TheLook E-commerce",
-            "dataset": "bigquery-public-data.thelook_ecommerce",
-            "table": "orders",
-            "description": "Synthetic e-commerce dataset with orders, products, users, and inventory"
-        },
         {
             "name": "TheLook E-commerce Products",
             "dataset": "bigquery-public-data.thelook_ecommerce",
@@ -52,7 +58,7 @@ class Config:
     DEFAULT_ML_JOB_COUNT = 10
     
     # Cost constants (USD)
-    BIGQUERY_COST_PER_TB = 50.0  # $50 per TB of data processed (increased for better visualization)
+    BIGQUERY_COST_PER_TB = 5.0  # $5 per TB of data processed (actual BigQuery on-demand pricing)
     
     # GCS Storage costs per GB per month
     GCS_STANDARD_COST_PER_GB = 0.020
@@ -79,6 +85,13 @@ class Config:
         
         if not cls.BIGQUERY_PROJECT_ID:
             errors.append("GCP_PROJECT_ID is not set")
+        
+        # Validate service account credentials
+        service_account = cls.get_service_account_info()
+        if not service_account.get("private_key"):
+            errors.append("GCP_SERVICE_ACCOUNT_PRIVATE_KEY is not set")
+        if not service_account.get("client_email"):
+            errors.append("GCP_SERVICE_ACCOUNT_CLIENT_EMAIL is not set")
         
         if cls.AI_PROVIDER == "gemini" and not cls.GEMINI_API_KEY:
             errors.append("GEMINI_API_KEY is required when using Gemini provider")

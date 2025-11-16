@@ -77,20 +77,28 @@ Edit `.env` with your actual credentials (see Configuration section below).
    - Search for "BigQuery API"
    - Click Enable
 
-3. **Create Service Account** (Optional - for authentication):
+3. **Create Service Account**:
    - Go to IAM & Admin > Service Accounts
    - Click "Create Service Account"
    - Grant "BigQuery User" role
    - Create and download JSON key
-   - Save the key file securely
 
-4. **Update .env file**:
+4. **Configure Service Account Credentials**:
+   
+   The application loads service account credentials from environment variables (no JSON file needed).
+   
+   **For Local Development**: Update your `.env` file with the service account details:
    ```
    GCP_PROJECT_ID=your-project-id
-   GOOGLE_APPLICATION_CREDENTIALS=path/to/service-account.json
+   GCP_SERVICE_ACCOUNT_TYPE=service_account
+   GCP_SERVICE_ACCOUNT_PROJECT_ID=your-project-id
+   GCP_SERVICE_ACCOUNT_PRIVATE_KEY_ID=your-private-key-id
+   GCP_SERVICE_ACCOUNT_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
+   GCP_SERVICE_ACCOUNT_CLIENT_EMAIL=your-service-account@your-project.iam.gserviceaccount.com
+   GCP_SERVICE_ACCOUNT_CLIENT_ID=your-client-id
    ```
-
-   **Note**: If you don't provide credentials, the app will use your default gcloud authentication.
+   
+   **For Streamlit Cloud Deployment**: See `STREAMLIT_SECRETS_GUIDE.md` for detailed instructions on configuring secrets in TOML format.
 
 ### AI API Configuration
 

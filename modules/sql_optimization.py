@@ -72,7 +72,7 @@ def _process_query_pair_parallel(
                 }
             return False, {
                 'query_id': query_id,
-                'error': f"Optimized query failed: {error_msg[:150]}"
+                'error': f"Optimized query failed: {error_msg}"
             }
         
         return True, {
@@ -90,7 +90,7 @@ def _process_query_pair_parallel(
             }
         return False, {
             'query_id': query_id,
-            'error': error_str[:150]
+            'error': error_str
         }
 
 
@@ -190,7 +190,7 @@ def _run_sql_optimization_workflow(dataset_info: Dict, query_count: int):
             try:
                 bigquery_service = BigQueryService(
                     project_id=Config.BIGQUERY_PROJECT_ID,
-                    credentials_path=Config.BIGQUERY_CREDENTIALS
+                    credentials_info=Config.get_service_account_info()
                 )
                 
                 ai_optimizer = AIOptimizerService(
@@ -198,7 +198,7 @@ def _run_sql_optimization_workflow(dataset_info: Dict, query_count: int):
                     provider=Config.AI_PROVIDER
                 )
                 
-                sql_simulator = SQLQuerySimulator()
+                sql_simulator = SQLQuerySimulator(bigquery_service=bigquery_service)
                 st.info("✓ Services initialized successfully")
             except Exception as e:
                 st.error(f"❌ Critical Error: Failed to initialize services")
@@ -227,11 +227,30 @@ def _run_sql_optimization_workflow(dataset_info: Dict, query_count: int):
         optimized_queries = []
         for idx, original_query in enumerate(unoptimized_queries):
             try:
+                # Fetch schema information to get actual column names
+                schema_info = bigquery_service.get_table_schema(
+                    dataset=dataset_info['dataset'],
+                    table=dataset_info['table']
+                )
+                
+                # Extract column names and partition info
+                column_names = []
+                partition_field = None
+                clustering_fields = []
+                
+                if schema_info and schema_info.get('columns'):
+                    column_names = [col['name'] for col in schema_info['columns']]
+                    partition_field = schema_info.get('partition_field')
+                    clustering_fields = schema_info.get('clustering_fields', [])
+                
                 optimization_result = ai_optimizer.optimize_sql_query(
                     query=original_query,
                     dataset_info={
                         'dataset': dataset_info['dataset'],
-                        'table': dataset_info['table']
+                        'table': dataset_info['table'],
+                        'column_names': column_names,
+                        'partition_field': partition_field,
+                        'clustering_fields': clustering_fields
                     }
                 )
                 optimized_queries.append({

@@ -19,6 +19,35 @@ class VisualizationManager:
     """
     
     @staticmethod
+    def _extract_number_from_id(item_id: str) -> int:
+        """
+        Extract numeric part from IDs like 'Query 1', 'Job 3', 'Bucket 10', etc.
+        
+        Args:
+            item_id: String containing an ID with a number
+            
+        Returns:
+            Extracted number or 0 if no number found
+        """
+        import re
+        match = re.search(r'\d+', item_id)
+        return int(match.group()) if match else 0
+    
+    @staticmethod
+    def _sort_results_by_id(results: List[Dict], id_key: str = 'query_id') -> List[Dict]:
+        """
+        Sort results by extracting and comparing numeric IDs.
+        
+        Args:
+            results: List of dictionaries to sort
+            id_key: Key name containing the ID to sort by
+            
+        Returns:
+            Sorted list of dictionaries
+        """
+        return sorted(results, key=lambda r: VisualizationManager._extract_number_from_id(r.get(id_key, '')))
+    
+    @staticmethod
     def create_sql_comparison_chart(results: List[Dict]) -> go.Figure:
         """
         Creates a bar chart comparing before and after bytes processed for SQL queries.
@@ -41,9 +70,12 @@ class VisualizationManager:
             )
             return fig
         
-        query_ids = [r.get('query_id', f"Query {i+1}") for i, r in enumerate(results)]
-        bytes_before = [r.get('bytes_before', 0) / (1024**3) for r in results]  # Convert to GB
-        bytes_after = [r.get('bytes_after', 0) / (1024**3) for r in results]  # Convert to GB
+        # Sort results by query number for proper ordering
+        sorted_results = VisualizationManager._sort_results_by_id(results, 'query_id')
+        
+        query_ids = [r.get('query_id', f"Query {i+1}") for i, r in enumerate(sorted_results)]
+        bytes_before = [r.get('bytes_before', 0) / (1024**3) for r in sorted_results]  # Convert to GB
+        bytes_after = [r.get('bytes_after', 0) / (1024**3) for r in sorted_results]  # Convert to GB
         
         fig = go.Figure(data=[
             go.Bar(
@@ -99,10 +131,13 @@ class VisualizationManager:
             )
             return fig
         
-        query_ids = [r.get('query_id', f"Query {i+1}") for i, r in enumerate(results)]
+        # Sort results by query number for proper ordering
+        sorted_results = VisualizationManager._sort_results_by_id(results, 'query_id')
+        
+        query_ids = [r.get('query_id', f"Query {i+1}") for i, r in enumerate(sorted_results)]
         savings = [
             r.get('cost_before_usd', 0) - r.get('cost_after_usd', 0) 
-            for r in results
+            for r in sorted_results
         ]
         
         # Filter out queries with no savings
@@ -160,8 +195,11 @@ class VisualizationManager:
             )
             return fig
         
-        bucket_names = [b.get('bucket_name', f"Bucket {i+1}") for i, b in enumerate(buckets)]
-        sizes = [b.get('current_size_gb', 0) for b in buckets]
+        # Sort buckets by name for proper ordering
+        sorted_buckets = VisualizationManager._sort_results_by_id(buckets, 'bucket_name')
+        
+        bucket_names = [b.get('bucket_name', f"Bucket {i+1}") for i, b in enumerate(sorted_buckets)]
+        sizes = [b.get('current_size_gb', 0) for b in sorted_buckets]
         
         fig = go.Figure(data=[go.Pie(
             labels=bucket_names,
@@ -202,14 +240,17 @@ class VisualizationManager:
             )
             return fig
         
+        # Sort schedules by query name for proper ordering
+        sorted_schedules = VisualizationManager._sort_results_by_id(schedules, 'query_name')
+        
         # Parse CRON expressions to estimate hourly costs
         # Simplified approach: distribute daily cost across hours based on frequency
         hours = list(range(24))
-        query_names = [s.get('query_name', f"Query {i+1}") for i, s in enumerate(schedules)]
+        query_names = [s.get('query_name', f"Query {i+1}") for i, s in enumerate(sorted_schedules)]
         
         # Create cost matrix (queries x hours)
         cost_matrix = []
-        for schedule in schedules:
+        for schedule in sorted_schedules:
             daily_cost = schedule.get('current_daily_cost', 0)
             cron = schedule.get('current_cron', '0 0 * * *')
             
@@ -295,8 +336,11 @@ class VisualizationManager:
             )
             return fig
         
-        job_names = [j.get('job_name', f"Job {i+1}") for i, j in enumerate(jobs)]
-        costs = [j.get('current_cost', 0) for j in jobs]
+        # Sort jobs by name for proper ordering
+        sorted_jobs = VisualizationManager._sort_results_by_id(jobs, 'job_name')
+        
+        job_names = [j.get('job_name', f"Job {i+1}") for i, j in enumerate(sorted_jobs)]
+        costs = [j.get('current_cost', 0) for j in sorted_jobs]
         
         fig = go.Figure(data=[go.Pie(
             labels=job_names,
@@ -337,9 +381,22 @@ class VisualizationManager:
         if not data:
             return pd.DataFrame()
         
+        # Sort data by common ID fields for proper ordering
+        id_fields = ['query_id', 'job_name', 'bucket_name', 'query_name']
+        sort_key = None
+        for field in id_fields:
+            if field in columns or any(field in str(item.keys()) for item in data):
+                sort_key = field
+                break
+        
+        if sort_key:
+            sorted_data = VisualizationManager._sort_results_by_id(data, sort_key)
+        else:
+            sorted_data = data
+        
         # Extract specified columns from data
         formatted_data = []
-        for item in data:
+        for item in sorted_data:
             row = {}
             for col in columns:
                 value = item.get(col, '')
@@ -359,7 +416,7 @@ class VisualizationManager:
                     # Format large integers with commas
                     if 'bytes' in col.lower():
                         # Convert bytes to GB for readability
-                        row[col] = f'{value / (1024**3):.2f} GB'
+                        row[col] = f'{value / (1024**3):.5f} GB'
                     else:
                         row[col] = f'{value:,}'
                 elif isinstance(value, datetime):

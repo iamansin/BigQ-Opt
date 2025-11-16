@@ -1,6 +1,7 @@
 """BigQuery Service for cost optimization dashboard."""
 
 from google.cloud import bigquery
+from google.oauth2 import service_account
 from typing import Dict, List, Optional
 import os
 import streamlit as st
@@ -9,23 +10,23 @@ import streamlit as st
 class BigQueryService:
     """Service for interacting with Google BigQuery API."""
     
-    def __init__(self, project_id: str, credentials_path: Optional[str] = None):
+    def __init__(self, project_id: str, credentials_info: Optional[Dict] = None):
         """
         Initialize BigQuery client with proper authentication.
         
         Args:
             project_id: GCP project ID
-            credentials_path: Path to service account JSON (optional)
+            credentials_info: Service account credentials dictionary (optional)
         """
         self.project_id = project_id
-        self.credentials_path = credentials_path
         
-        # Set credentials environment variable if provided
-        if credentials_path:
-            os.environ['GOOGLE_APPLICATION_CREDENTIALS'] = credentials_path
-        
-        # Initialize BigQuery client
-        self.client = bigquery.Client(project=project_id)
+        # Initialize BigQuery client with credentials
+        if credentials_info:
+            credentials = service_account.Credentials.from_service_account_info(credentials_info)
+            self.client = bigquery.Client(project=project_id, credentials=credentials)
+        else:
+            # Fall back to default credentials
+            self.client = bigquery.Client(project=project_id)
 
     @st.cache_data(ttl=3600, show_spinner=False)
     def dry_run_query(_self, query: str) -> Dict:
@@ -54,8 +55,11 @@ class BigQueryService:
             job = _self.client.query(query, job_config=job_config)
             bytes_processed = job.total_bytes_processed
             
-            # Calculate estimated cost using $5 per TB formula
-            cost_usd = (bytes_processed / (1024**4)) * 5.0
+            # Import Config to use the cost constant
+            from config import Config
+            
+            # Calculate estimated cost: bytes to TB, then multiply by cost per TB
+            cost_usd = (bytes_processed / (1024**4)) * Config.BIGQUERY_COST_PER_TB
             
             return {
                 "total_bytes_processed": bytes_processed,

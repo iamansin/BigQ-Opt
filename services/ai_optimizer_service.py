@@ -155,7 +155,6 @@ class AIOptimizerService:
             raise Exception(f"Failed to parse JSON response: {e}. Response: {text[:200]}")
 
     
-    @st.cache_data(ttl=3600, show_spinner=False)
     def optimize_sql_query(_self, query: str, dataset_info: Dict) -> Dict:
         """
         Optimizes a SQL query using AI.
@@ -163,7 +162,12 @@ class AIOptimizerService:
         
         Args:
             query: Original SQL query
-            dataset_info: Information about the dataset schema
+            dataset_info: Information about the dataset schema including:
+                - dataset: Dataset name
+                - table: Table name
+                - column_names: List of actual column names from schema
+                - partition_field: Partition field name (if any)
+                - clustering_fields: List of clustering field names
             
         Returns:
             {
@@ -172,21 +176,40 @@ class AIOptimizerService:
                 "explanation": str
             }
         """
+        # Extract schema information
+        column_names = dataset_info.get('column_names', [])
+        partition_field = dataset_info.get('partition_field')
+        clustering_fields = dataset_info.get('clustering_fields', [])
+        
+        # Build column information for the prompt
+        columns_info = ""
+        if column_names:
+            columns_info = f"\n\nAvailable Columns (use ONLY these exact column names):\n{', '.join(column_names)}"
+        
+        partition_info = ""
+        if partition_field:
+            partition_info = f"\n\nPartition Field: {partition_field} (MUST use this in WHERE clause for cost optimization)"
+        
+        clustering_info = ""
+        if clustering_fields:
+            clustering_info = f"\nClustering Fields: {', '.join(clustering_fields)} (prefer filtering on these fields)"
+        
         prompt = f"""You are a BigQuery optimization expert. Analyze this SQL query and optimize it for cost reduction.
 
 Original Query:
 {query}
 
 Dataset: {dataset_info.get('dataset', 'N/A')}
-Table: {dataset_info.get('table', 'N/A')}
+Table: {dataset_info.get('table', 'N/A')}{columns_info}{partition_info}{clustering_info}
 
-Apply these optimizations where applicable:
-1. Replace SELECT * with specific columns (use common column names like id, name, date, timestamp, user_id, etc.)
-2. Add WHERE clauses to filter data and reduce data scanned
-3. Add partition filters if the table has date/timestamp partitions (use _PARTITIONTIME or date columns)
+CRITICAL RULES:
+1. Replace SELECT * with specific columns - use ONLY the column names listed above
+2. If a partition field is specified, ALWAYS add a WHERE clause filtering on it (e.g., WHERE {partition_field} >= DATE_SUB(CURRENT_DATE(), INTERVAL 30 DAY))
+3. Add additional WHERE clauses to filter data and reduce data scanned
 4. Remove unnecessary JOINs or replace with more efficient alternatives
 5. Simplify complex subqueries
-6. Add LIMIT clauses where appropriate
+6. Add LIMIT clauses where appropriate (e.g., LIMIT 1000)
+7. Use clustering fields in WHERE clauses when possible for better performance
 
 Return ONLY a valid JSON response with this exact structure (no markdown, no code blocks):
 {{
