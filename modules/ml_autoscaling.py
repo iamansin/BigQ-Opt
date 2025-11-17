@@ -200,6 +200,9 @@ def _run_ml_optimization_workflow(job_count: int):
                 )
                 
                 results.append(result)
+            else:
+                # Log warning but continue processing
+                st.warning(f"⚠️ Could not find job '{job_name}' in metadata. Skipping this suggestion.")
         
         if not results:
             st.warning("⚠️ No optimization recommendations were generated")

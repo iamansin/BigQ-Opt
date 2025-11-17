@@ -56,7 +56,7 @@ def _process_query_pair_parallel(
                 }
             return False, {
                 'query_id': query_id,
-                'error': f"Original query failed: {error_msg[:150]}"
+                'error': f"Original query failed: {error_msg}"
             }
         
         # Dry-run optimized query
@@ -206,62 +206,100 @@ def _run_sql_optimization_workflow(dataset_info: Dict, query_count: int):
                 st.info("💡 Tip: Verify your API keys and GCP credentials are valid.")
                 return
         
-        # Step 1: Generate unoptimized queries (Requirement 1.2)
-        with st.spinner(f"📝 Generating {query_count} unoptimized queries..."):
+     
+        # Step 0: Get schema first (CRITICAL - must happen before query generation)
+        with st.spinner("📋 Fetching table schema..."):
             try:
-                unoptimized_queries = sql_simulator.generate_unoptimized_queries(
-                    dataset=dataset_info['dataset'],
-                    table=dataset_info['table'],
-                    count=query_count
-                )
-                st.success(f"✓ Generated {len(unoptimized_queries)} unoptimized queries")
-            except Exception as e:
-                st.error(f"❌ Failed to generate queries: {str(e)}")
-                st.info("💡 Tip: This is usually a temporary issue. Try again or reduce the query count.")
-                return
-        
-        # Step 2: Get AI optimizations for all queries (Requirement 1.3)
-        status_text = st.empty()
-        status_text.info("🤖 Getting AI optimizations for all queries...")
-        
-        optimized_queries = []
-        for idx, original_query in enumerate(unoptimized_queries):
-            try:
-                # Fetch schema information to get actual column names
                 schema_info = bigquery_service.get_table_schema(
                     dataset=dataset_info['dataset'],
                     table=dataset_info['table']
                 )
                 
-                # Extract column names and partition info
-                column_names = []
-                partition_field = None
-                clustering_fields = []
+                if not schema_info or not schema_info.get('columns'):
+                    st.error(f"❌ Could not retrieve schema for {dataset_info['dataset']}.{dataset_info['table']}")
+                    return
                 
-                if schema_info and schema_info.get('columns'):
-                    column_names = [col['name'] for col in schema_info['columns']]
-                    partition_field = schema_info.get('partition_field')
-                    clustering_fields = schema_info.get('clustering_fields', [])
-                
-                optimization_result = ai_optimizer.optimize_sql_query(
-                    query=original_query,
-                    dataset_info={
-                        'dataset': dataset_info['dataset'],
-                        'table': dataset_info['table'],
-                        'column_names': column_names,
-                        'partition_field': partition_field,
-                        'clustering_fields': clustering_fields
-                    }
+                # Display schema info
+                with st.expander("📊 Table Schema Info"):
+                    st.write(f"Columns: {len(schema_info['columns'])}")
+                    if schema_info.get('partition_field'):
+                        st.write(f"Partitioned by: {schema_info['partition_field']} ({schema_info.get('partition_type')})")
+                    if schema_info.get('clustering_fields'):
+                        st.write(f"Clustered by: {', '.join(schema_info['clustering_fields'])}")
+                        
+            except Exception as e:
+                st.error(f"❌ Failed to fetch schema: {str(e)}")
+                return
+
+        # Step 1: Generate unoptimized queries (Requirement 1.2)
+        with st.spinner(f"📝 Generating {query_count} realistic unoptimized queries..."):
+            try:
+                # Generate query dictionaries with metadata
+                query_data_list = sql_simulator.generate_unoptimized_queries(
+                    dataset=dataset_info['dataset'],
+                    table=dataset_info['table'],
+                    count=query_count
                 )
+                st.success(f"✓ Generated {len(query_data_list)} unoptimized queries")
+
+            except Exception as e:
+                st.error(f"❌ Failed to generate queries: {str(e)}")
+                st.info("💡 Tip: This is usually a temporary issue. Try again or reduce the query count.")
+                return
+
+        status_text = st.empty()
+        status_text.info("🤖 Getting AI optimizations for all queries...")
+
+        optimized_queries = []
+        for idx, query_data in enumerate(query_data_list):
+            try:
+                # Extract partition field type
+                partition_field_type = None
+                if schema_info.get('partition_field'):
+                    for col in schema_info['columns']:
+                        if col['name'] == schema_info['partition_field']:
+                            partition_field_type = col['type']
+                            break
+                
+                # Prepare comprehensive dataset info for AI
+                dataset_info_for_ai = {
+                    'dataset': dataset_info['dataset'],
+                    'table': dataset_info['table'],
+                    'column_names': [col['name'] for col in schema_info['columns']],
+                    'partition_field': schema_info.get('partition_field'),
+                    'partition_field_type': partition_field_type,
+                    'clustering_fields': schema_info.get('clustering_fields', [])
+                }
+                
+                # Get AI optimization - pass the full query dictionary
+                optimization_result = ai_optimizer.optimize_sql_query(
+                    query_data=query_data,
+                    schema_info=dataset_info_for_ai
+                )
+                
+                # Store optimized query with metadata
                 optimized_queries.append({
                     'query_id': f"Query {idx + 1}",
-                    'original_query': original_query,
+                    'original_query': query_data['query'],
                     'optimized_query': optimization_result['optimized_query'],
-                    'optimizations_applied': optimization_result['optimizations_applied']
+                    'optimizations_applied': optimization_result['optimizations_applied'],
+                    'anti_pattern': query_data.get('anti_pattern', 'N/A')
                 })
+                
+                st.info(f"✓ Optimized Query {idx + 1}")
+                
             except Exception as e:
-                st.warning(f"⚠️ Failed to optimize Query {idx + 1}: {str(e)[:100]}")
+                error_msg = str(e)
+                st.warning(f"⚠️ Failed to optimize Query {idx + 1}: {error_msg}")
+                
+                # Show more details for debugging
+                if "safety" in error_msg.lower():
+                    st.info("💡 The AI response was blocked by safety filters. Try a different query.")
+                elif "api" in error_msg.lower() or "quota" in error_msg.lower():
+                    st.info("💡 API issue detected. Check your API key and quota limits.")
+                
                 continue
+
         
         if not optimized_queries:
             st.error("❌ No queries were successfully optimized by AI")
@@ -308,10 +346,16 @@ def _run_sql_optimization_workflow(dataset_info: Dict, query_count: int):
                         cost_before = before_result['estimated_cost_usd']
                         cost_after = after_result['estimated_cost_usd']
                         
+                        # Calculate savings percentage (can be negative if optimization increased bytes)
                         if bytes_before > 0:
                             savings_percent = ((bytes_before - bytes_after) / bytes_before) * 100
                         else:
                             savings_percent = 0.0
+                        
+                        # Filter: Only include queries with positive savings (> 0%)
+                        if savings_percent <= 0:
+                            st.warning(f"⚠️ {query_data['query_id']}: No Optimizations found!")
+                            continue
                         
                         # Create result object
                         result = SQLOptimizationResult(
@@ -334,7 +378,7 @@ def _run_sql_optimization_workflow(dataset_info: Dict, query_count: int):
                         st.info(f"💡 Continuing with remaining queries")
                 
                 except Exception as e:
-                    st.warning(f"⚠️ Error processing {query_data['query_id']}: {str(e)[:100]}")
+                    st.warning(f"⚠️ Error processing {query_data['query_id']}: {str(e)}")
                     st.info(f"💡 Continuing with remaining queries...")
                 
                 # Update progress
@@ -401,7 +445,7 @@ def _display_sql_optimization_results(results: List[SQLOptimizationResult]):
     with col1:
         st.metric(
             "Current Daily Cost",
-            f"${total_cost_before:.4f}"
+            f"${total_cost_before:.6f}"
         )
     
     with col2:
@@ -413,7 +457,7 @@ def _display_sql_optimization_results(results: List[SQLOptimizationResult]):
     with col3:
         st.metric(
             "Optimized Cost",
-            f"${total_cost_after:.4f}"
+            f"${total_cost_after:.6f}"
         )
     
     with col4:
@@ -484,12 +528,12 @@ def _display_sql_optimization_results(results: List[SQLOptimizationResult]):
             with col1:
                 st.markdown("**Original Query:**")
                 st.code(r.original_query, language="sql")
-                st.caption(f"Bytes: {r.bytes_before:,} | Cost: ${r.cost_before_usd:.4f}")
+                st.caption(f"Bytes: {r.bytes_before:,} | Cost: ${r.cost_before_usd:.6f}")
             
             with col2:
                 st.markdown("**Optimized Query:**")
                 st.code(r.optimized_query, language="sql")
-                st.caption(f"Bytes: {r.bytes_after:,} | Cost: ${r.cost_after_usd:.4f}")
+                st.caption(f"Bytes: {r.bytes_after:,} | Cost: ${r.cost_after_usd:.6f}")
             
             st.markdown("**Optimizations Applied:**")
             for opt in r.optimizations_applied:

@@ -403,11 +403,11 @@ class VisualizationManager:
                 
                 # Format specific data types
                 if isinstance(value, float):
-                    # Format floats to 2 decimal places for costs, 4 for percentages
+                    # Format floats to 2 decimal places for costs, 6 for percentages
                     if 'percent' in col.lower() or 'savings' in col.lower():
-                        row[col] = f'{value:.2f}%' if 'percent' in col.lower() else f'{value:.4f}'
+                        row[col] = f'{value:.2f}%' if 'percent' in col.lower() else f'{value:.6f}'
                     elif 'cost' in col.lower() or 'usd' in col.lower():
-                        row[col] = f'${value:.4f}'
+                        row[col] = f'${value:.6f}'
                     elif 'gb' in col.lower() or 'size' in col.lower():
                         row[col] = f'{value:.2f} GB'
                     else:
